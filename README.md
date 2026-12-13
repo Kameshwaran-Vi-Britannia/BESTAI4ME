@@ -1,49 +1,80 @@
 # BestAI4Me
 
-A single-file, browser-only app for comparing AI answers. Add as many AI names and API profiles as you need, review one AI on its own, or compare multiple answers head-to-head. Saved rounds power the trait summaries, win-rate chart, Elo history, and Gemini agreement metric.
+A single-file, browser-only app that helps you find which AI fits you best. Run a short guided session, paste (or generate) each AI's answer, let AI judges score the answers blind, confirm the winner yourself, and get a ranked verdict.
 
 **Live website:** [Open BestAI4Me](https://kameshwaran-vi-britannia.github.io/BESTAI4ME/)
 
-## Run on GitHub Pages
+## What's new in v2
 
-1. Add `index.html` and this `README.md` to your GitHub repository.
-2. In the repository, open **Settings → Pages** and publish from the branch and folder containing `index.html` (commonly `main` and `/ (root)`).
-3. Open [BestAI4Me](https://kameshwaran-vi-britannia.github.io/BESTAI4ME/). There is no backend, build step, or package installation.
+v2 adds judge-agreement and "too close to call" warnings, a plain-language summary of each result, and an optional reference answer for judges to check against. You can also edit your scoring criteria, start from ready-made presets (General, Coding, Customer support), and export results as CSV or JSON.
 
-Chart.js loads from jsDelivr. If that CDN is unavailable, comparisons still work, but charts will not render until it loads.
+## How it works
+
+1. **Setup:** list the AIs you use (up to 10), set what matters to you, and optionally connect judge APIs.
+2. **Arena:** pick a scenario pack and number of rounds. For each round, send the prompt to every AI and paste each answer (or a whole chat), or tap **Generate** if an API connection is set up.
+3. **Blind judging:** answers are shuffled and labelled A, B, C, so names stay hidden. Judges score them, and you confirm or override the suggested winner. Names are revealed only after you confirm.
+4. **Verdict:** once the session is finished, you see the ranking, charts, and the best AI per scenario.
+
+You are always the final decision maker. With no judge connected, you can read the answers and pick winners yourself.
+
+## Scoring
+
+- **Quality criteria** (higher is better): accuracy, reasoning, clarity, completeness, honesty about uncertainty, and practical usefulness. Sliders set how much each one matters to you.
+- **Style criteria** (a position between two opposites): concise to detailed, precise to creative, casual to formal, cautious to direct. A separate slider sets how much style counts versus quality.
+- **Presets:** one-click weight presets (Student, Coder, Writer) are available as starting points.
+- Judges score every criterion from 0 to 10. A judge never scores its own AI's answer when other judges exist.
+- With two passes enabled, each judge scores twice with the answer order flipped. If the scores change noticeably, the round is flagged as unstable.
+
+## Verdict
+
+- AIs are ranked by **Elo**, calculated from the winners you confirmed.
+- An AI needs at least 3 rounds before it is ranked.
+- The Verdict also shows win rate with a 95% interval, a pictograph of every round, how often you agreed with the judge panel, average scores under your current preferences, a strength radar chart, and the best AI per scenario.
+- The verdict is locked until a fixed-length session is finished.
+- Results from few rounds are labelled as a hint, not a final answer.
 
 ## Connect an AI API
 
-1. In **Setup → AI names**, add an AI label such as `Claude` or `My OpenRouter model`.
-2. Tap **Add API connection**. Set the connection's AI name to match the label, choose an API format, then enter the model ID, endpoint, and key.
-3. In **Arena**, tap **Generate with [AI name]** to call that profile, or paste the answer manually. Generation only happens when you tap the button.
+1. In **Setup → API connections**, tap **Add API connection**.
+2. Paste your key. The app guesses the provider from the key format, or you can choose a provider or a custom endpoint.
+3. Tap **Detect models** to load the provider's model list, then check the **Model ID**.
+4. Set the **AI name** to match a name in your list to get a **Generate** button in the Arena.
+5. Tick **Use as a judge** to include the connection in the judge panel.
 
-The page supports Gemini's `generateContent` format, Anthropic Messages, and OpenAI-compatible chat completions. For OpenAI-compatible services, enter a base URL such as `https://api.openai.com/v1` or `https://openrouter.ai/api/v1`, then enter that service's exact model ID. A custom endpoint works only if it accepts the same chat-completions request and response format. This is not a universal adapter for every API; providers with different formats need their own adapter. The browser can also block a request if the provider does not permit cross-origin calls (CORS). In that case, paste the answer instead.
+Supported formats are Google Gemini (`generateContent`), Anthropic Messages, and OpenAI-compatible chat completions (OpenAI, OpenRouter, Groq, xAI, Perplexity, DeepSeek, Mistral, Together, Cerebras, and similar). A custom endpoint works only if it follows one of these formats. Some providers block browser calls (CORS); in that case, paste the answers manually. For judging, choose a general chat model, not a guard, classifier, moderation, embedding, or speech model.
 
 ## API key handling
 
-Keys are saved in this browser's local storage so the static app can use them, and are excluded from downloaded backups. They are not embedded in `index.html` or sent to GitHub by the app. However, browser storage is not secure secret storage: people who can access the browser or run scripts on the page may be able to retrieve a key. Provider APIs receive the key with each request, and your prompt is sent when you generate an answer or ask Gemini to judge.
+Keys are saved in this browser's local storage so the static app can use them. They are excluded from backups and exports, and they are not embedded in `index.html` or sent to GitHub. Browser storage is not secure secret storage: anyone with access to the browser may be able to read a key. Provider APIs receive the key with each request, and your prompts and answers are sent to them when you generate or judge.
 
-This architecture is convenient for a personal demo, but it is not appropriate for protecting valuable production keys. Use keys with provider-side restrictions and low usage limits; revoke a key if you think it was exposed. A production service normally keeps provider keys on a backend, which this GitHub Pages-only project does not have.
+This is convenient for a personal tool but not suitable for valuable production keys. Use keys with provider-side restrictions and low usage limits, and revoke a key if you think it was exposed.
 
-## Solo reviews, comparisons, and judging
+## Backup, restore, and export
 
-Select one AI for a solo review or two or more for a blind comparison. Solo reviews save trait tags and participation, but do not count as head-to-head wins, Elo matches, or Gemini agreement. In comparisons, make your own pick before requesting Gemini's scores. Gemini rates accuracy, clarity, completeness, and tone and includes its own answer if one is in the set.
+- **Download backup** saves your AI list, weights, criteria, rounds, and connection details, without API keys.
+- **Import** adds new rounds from a backup and skips duplicates. Older backups remain compatible.
+- **Export results** downloads your rounds and ranking as CSV or JSON.
+- **Reset everything** clears all rounds, settings, and keys from this browser.
 
-## Backup and restore
+Data is stored in the browser under the `b4m3` key. Browsers can clear local storage, so keep a downloaded backup somewhere safe.
 
-- Tap **Download full backup** before clearing browser data or moving to another browser/device. It contains settings, rounds, and provider profile details, but no API keys. Elo and charts are recalculated from the imported rounds.
-- On the new browser, choose the backup file and import with **Replace local history** selected. Enter the API keys again on that browser.
-- **Add imported rounds** appends the history. Importing the same backup more than once can create duplicate rounds.
-- **Copy history JSON** is a legacy `{weights, rounds}` export. Use **Download full backup** for a full transfer.
+## Run on GitHub Pages
 
-The app keeps the original `b4m2` storage key, so existing rounds in the same browser remain available. Older saved Gemini keys are migrated into a Gemini profile. Browser data can still be cleared by the browser, so keep the downloaded backup somewhere safe.
+1. Add `index.html` and this `README.md` to your repository.
+2. Open **Settings → Pages** and publish from the branch and folder that contain `index.html` (commonly `main` and `/ (root)`).
+3. Open the site URL. There is no backend, build step, or package installation.
+
+Chart.js loads from jsDelivr. If the CDN is unavailable, everything still works except the charts.
+
+## Built-in tools
+
+- **Demo data:** loads clearly labelled made-up rounds so you can explore the Verdict. Clear it before real use.
+- **Self-test:** runs quick checks on the scoring, ranking, and export logic.
 
 ## API references
 
 - [Gemini `generateContent` API](https://ai.google.dev/api/generate-content)
 - [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages)
-- [Anthropic TypeScript SDK browser guidance](https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/typescript)
 - [OpenAI Chat Completions API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
 - [OpenAI API key safety guidance](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)
 - [OpenRouter API quickstart](https://openrouter.ai/docs/quickstart)
