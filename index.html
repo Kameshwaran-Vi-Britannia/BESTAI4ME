@@ -126,7 +126,8 @@ function tab(name){
  document.querySelectorAll('.tab').forEach(s=>s.hidden=s.id!==name);
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===name));
  if(name==='dash')renderDash();
- if(name==='arena'&&stage==='idle')renderArena();
+ /* FIX: also redraw mid-session so the Arena always mirrors the Setup AI list (typed answers are kept in `drafts`) */
+ if(name==='arena'&&(stage==='idle'||stage==='answers'))renderArena();
  status('');
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
@@ -135,10 +136,24 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t
 function syncAi(name){
  if(name&&!S.ais.some(a=>a.toLowerCase()===name.toLowerCase())){S.ais.push(name);sel.add(name);$('#ais').value=S.ais.join('\n');save()}
 }
+/* FIX: a running session used a frozen copy of the AI list. This keeps it in step with Setup:
+   removed AIs disappear, brand-new AIs join, and AIs you un-ticked at the start stay out. */
+let drafts={};
+function reconcileSession(){
+ const s=S.session;if(!s||s.finished)return;
+ s.pool=s.pool||s.ais.slice();
+ const keep=new Set(s.ais.filter(a=>S.ais.includes(a)));
+ S.ais.forEach(a=>{if(!s.pool.includes(a)){s.pool.push(a);keep.add(a)}});
+ s.ais=S.ais.filter(a=>keep.has(a));
+ save();
+}
 $('#passes').onchange=e=>{S.passes=+e.target.value;save()};
 $('#ais').oninput=e=>{
+ const old=new Set(S.ais);
  S.ais=[...new Set(e.target.value.split('\n').map(x=>x.trim()).filter(Boolean))].slice(0,10);
- sel=new Set([...sel].filter(x=>S.ais.includes(x)));S.ais.forEach(a=>{if(!sel.has(a))sel.add(a)});save();
+ sel=new Set([...sel].filter(x=>S.ais.includes(x)));
+ S.ais.forEach(a=>{if(!old.has(a))sel.add(a)}); /* FIX: only NEW names auto-select; un-ticked chips stay un-ticked */
+ save();
 };
 function renderSetup(){
  $('#ais').value=S.ais.join('\n');
@@ -352,7 +367,7 @@ function parseJudge(text,n){
  for(const x of o.answers){
   const sc={};
   for(const c of CRIT){const v=Math.round(Number(x[c]));if(!(v>=0&&v<=10))throw new Error('Judge gave a score outside 0 to 10.');sc[c]=v}
-  map[x.label]={sc,reason:String(x.reason||'').slice(0,300)};
+  map[String(x.label).trim().toUpperCase()]={sc,reason:String(x.reason||'').slice(0,300)}; /* FIX: tolerate "a" vs "A" labels */
  }
  for(let i=0;i<n;i++)if(!map[lab(i)])throw new Error('Judge skipped an answer.');
  return map;
@@ -437,7 +452,7 @@ function renderStart(root){
   const names=S.ais.filter(a=>sel.has(a));
   if(names.length<2)return status('Select at least 2 AIs.');
   const total=n.value==='open'?0:Math.max(1,Math.min(10,+n.value||1));
-  S.session={id:uid(),total,done:0,cat:cat.value,ais:names,used:[],finished:false};
+  S.session={id:uid(),total,done:0,cat:cat.value,ais:names,pool:S.ais.slice(),used:[],finished:false};drafts={};
   nextPrompt();stage='answers';save();renderArena();
  };
  root.append(el('div',{class:'card'},el('h2',{},'New session'),
@@ -447,7 +462,9 @@ function renderStart(root){
   el('p',{class:'mu'},judges?judges+' judge(s) ready. Judges read the answers and suggest a winner, you confirm.':'No judge connected. You will read and pick winners yourself. Add a judge in Setup to save effort.'),go));
 }
 function renderAnswers(root){
+ reconcileSession(); /* FIX: drop AIs removed in Setup, add new ones */
  header(root);
+ if(S.session.ais.length<2)root.append(el('div',{class:'card'},el('p',{class:'big'},'Fewer than 2 AIs left'),el('p',{class:'mu'},'Add AIs in Setup, or end the session below.')));
  const ta=el('textarea',{'aria-label':'Prompt'});ta.value=pr.text;ta.oninput=()=>pr.text=ta.value;
  const tag=el('p',{class:'mu'},'Scenario: '+pr.cat);
  const copy=el('button',{},'Copy prompt');
@@ -460,9 +477,10 @@ function renderAnswers(root){
  const box=el('div',{class:'card'},el('h2',{},'2 · Paste each AI’s answer, or its whole chat'));
  S.session.ais.forEach(name=>{
   const t=el('textarea',{'data-ai':name,placeholder:'Paste '+name+'’s answer, or the whole chat history (text only)','aria-label':name+' answer'});
+  t.value=drafts[name]||'';t.oninput=()=>drafts[name]=t.value; /* FIX: keep typed answers when the screen redraws */
   box.append(el('label',{class:'f'},name,t));
   const p=S.profiles.find(x=>x.name.toLowerCase()===name.toLowerCase()&&x.key&&(x.kind==='gemini'||x.model));
-  if(p){const g=el('button',{type:'button'},'Generate with '+p.name);g.onclick=async()=>{g.disabled=true;g.textContent='Generating…';try{t.value=await callApi(p,ta.value.trim());g.textContent='Generated'}catch(e){g.disabled=false;g.textContent='Retry generation';status(e.message)}};box.append(g)}
+  if(p){const g=el('button',{type:'button'},'Generate with '+p.name);g.onclick=async()=>{g.disabled=true;g.textContent='Generating…';try{t.value=drafts[name]=await callApi(p,ta.value.trim());g.textContent='Generated'}catch(e){g.disabled=false;g.textContent='Retry generation';status(e.message)}};box.append(g)}
  });
  const go=el('button',{class:'pri wide'},'3 · Compare (names hidden)');
  go.onclick=()=>compare(ta.value.trim());
@@ -526,7 +544,7 @@ function confirmRound(){
  S.rounds.push({rid:uid(),sid:S.session.id,cat:c.cat,p:c.p,panelPick:c.panelPick,unstable:c.jinfo.some(j=>j.unstable),
   source:!c.panelPick?'manual':win.id===c.panelPick?'agree':'override',
   res:c.a.map((x,i)=>({id:x.id,win:i===c.pick,overall:x.overall==null?null:+x.overall.toFixed(2),sc:x.sc||null,self:!!x.self}))});
- S.session.done++;flush();stage='reveal';renderArena();
+ S.session.done++;drafts={};flush();stage='reveal';renderArena();
 }
 function renderReveal(root){
  header(root);
@@ -641,7 +659,8 @@ $('#doImp').onclick=async()=>{
   for(const r of src.rounds){
    const ok=r&&typeof r.rid==='string'&&Array.isArray(r.res)&&r.res.length>1&&r.res.every(a=>a&&typeof a.id==='string'&&typeof a.win==='boolean');
    if(!ok||known.has(r.rid))continue;
-   S.rounds.push({rid:r.rid,sid:r.sid||'imported',cat:Object.keys(PACKS).includes(r.cat)?r.cat:'General',p:String(r.p||''),panelPick:r.panelPick||null,source:r.source||'manual',res:r.res.map(a=>({id:a.id,win:a.win,overall:typeof a.overall==='number'?a.overall:null,sc:a.sc||null,self:!!a.self}))});
+   /* FIX: keep the demo and unstable flags so imported demo rounds can still be cleared */
+   S.rounds.push({rid:r.rid,sid:r.sid||'imported',cat:Object.keys(PACKS).includes(r.cat)?r.cat:'General',p:String(r.p||''),panelPick:r.panelPick||null,source:r.source||'manual',sample:!!r.sample,unstable:!!r.unstable,res:r.res.map(a=>({id:a.id,win:a.win,overall:typeof a.overall==='number'?a.overall:null,sc:a.sc||null,self:!!a.self}))});
    r.res.forEach(a=>syncAi(a.id));added++;
   }
   save();status('Imported '+added+' new round(s).');
@@ -649,7 +668,7 @@ $('#doImp').onclick=async()=>{
 };
 $('#reset').onclick=()=>{
  if(!confirm('Delete all rounds, settings and API keys from this browser?'))return;
- S=fresh();sel=new Set(S.ais);stage='idle';cur=null;save();renderSetup();renderArena();status('Everything was reset.');
+ S=fresh();sel=new Set(S.ais);stage='idle';cur=null;drafts={};save();renderSetup();renderArena();status('Everything was reset.');
 };
 
 /* ---------- Demo data and self-test ---------- */
